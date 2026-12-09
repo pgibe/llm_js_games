@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Screensaver Volo Low Poly (Ala 3 Segmenti)</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #87CEEB; font-family: sans-serif; }
+        #ui-container {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(10px);
+            padding: 15px 25px;
+            border-radius: 15px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            justify-content: center;
+            z-index: 10;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            user-select: none;
+            max-width: 90vw;
+        }
+        button, select, input[type=range] {
+            pointer-events: auto;
+            background: rgba(255, 255, 255, 0.8);
+            border: none;
+            padding: 8px 12px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: bold;
+            color: #333;
+            transition: background 0.3s;
+        }
+        button:hover { background: #fff; }
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 5px;
+        }
+        label { font-size: 12px; color: #fff; text-shadow: 1px 1px 2px rgba(0,0,0,0.5); font-weight: bold; }
+    </style>
+    <!-- Caricamento di Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <div id="ui-container">
+        <div class="control-group">
+            <label>Uccello</label>
+            <select id="birdType">
+                <option value="gull">Gabbiano</option>
+                <option value="crow">Corvo</option>
+                <option value="albatross">Albatros</option>
+            </select>
+        </div>
+        <div class="control-group">
+            <label>Piante</label>
+            <button id="btnPlant">Conifere</button>
+        </div>
+        <div class="control-group">
+            <label>Terreno</label>
+            <button id="btnTerrain">Pianura</button>
+        </div>
+        <div class="control-group">
+            <label>Luce</label>
+            <button id="btnTime">Ciclo: Giorno</button>
+        </div>
+        <div class="control-group">
+            <label>Velocità Volo</label>
+            <input type="range" id="speedSlider" min="0.5" max="3" step="0.1" value="1.5">
+        </div>
+        <div class="control-group">
+            <label>Altezza Volo</label>
+            <input type="range" id="flightHeightSlider" min="5" max="50" step="1" value="20">
+        </div>
+        <div class="control-group">
+            <label>Densità Piante</label>
+            <!-- L'evento di re-inizializzazione viene triggherato al rilascio del cursore per non bloccare il rendering -->
+            <input type="range" id="densitySlider" min="5" max="100" step="5" value="40">
+        </div>
+        <div class="control-group">
+            <label>Altitudine Cam</label>
+            <input type="range" id="camSlider" min="5" max="50" step="1" value="25">
+        </div>
+    </div>
+
+<script>
+    // --- SETUP SCENA ---
+    const scene = new THREE.Scene();
+    const skyColors = [
+        new THREE.Color(0x87CEEB), // Giorno
+        new THREE.Color(0xFD5E53), // Crepuscolo
+        new THREE.Color(0x0B0C10), // Notte
+        new THREE.Color(0xFFB7B2)  // Alba
+    ];
+    scene.background = skyColors[0];
+    scene.fog = new THREE.Fog(skyColors[0], 50, 200);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 500);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.body.appendChild(renderer.domElement);
+
+    // --- LUCI ---
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 0.6);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+    dirLight.position.set(50, 100, 50);
+    dirLight.castShadow = true;
+    dirLight.shadow.camera.top = 100;
+    dirLight.shadow.camera.bottom = -100;
+    dirLight.shadow.camera.left = -100;
+    dirLight.shadow.camera.right = 100;
+    dirLight.shadow.mapSize.width = 2048;
+    dirLight.shadow.mapSize.height = 2048;
+    scene.add(dirLight);
+
+    // --- MATERIALI BASE (Low Poly) ---
+    const matFlat = (color) => new THREE.MeshLambertMaterial({ color, flatShading: true });
+    
+    const birdMats = {
+        gull: { body: matFlat(0xffffff), wing: matFlat(0xe0e0e0), beak: matFlat(0xffa500) },
+        crow: { body: matFlat(0x222222), wing: matFlat(0x111111), beak: matFlat(0x111111) },
+        albatross: { body: matFlat(0xffffff), wing: matFlat(0x333333), beak: matFlat(0xffcc00) }
+    };
+
+    const trunkMat = matFlat(0x5D4037);
+    const pineMat = matFlat(0x2E7D32);
+    const coppiceMat = matFlat(0x558B2F);
+
+    // --- COSTRUZIONE UCCELLO E ALA A 3 SEGMENTI ---
+    const bird = new THREE.Group();
+    bird.position.set(0, 20, -20);
+    scene.add(bird);
+
+    let currentBirdType = 'gull';
+    
+    const bodyGeo = new THREE.ConeGeometry(0.5, 2, 4);
+    bodyGeo.rotateX(Math.PI / 2);
+    const bodyMesh = new THREE.Mesh(bodyGeo, birdMats.gull.body);
+    bodyMesh.castShadow = true;
+    bird.add(bodyMesh);
+
+    // Funzione per creare i poligoni dell'ala
+    function createWingPart(wRoot, wTip, len, isLeft, material) {
+        const shape = new THREE.Shape();
+        const dir = isLeft ? -1 : 1;
+        
+        if (isLeft) {
+            shape.moveTo(0, wRoot/2);
+            shape.lineTo(len * dir, wTip/2);
+            shape.lineTo(len * dir, -wTip/2);
+            shape.lineTo(0, -wRoot/2);
+            shape.lineTo(0, wRoot/2);
+        } else {
+            shape.moveTo(0, wRoot/2);
+            shape.lineTo(0, -wRoot/2);
+            shape.lineTo(len * dir, -wTip/2);
+            shape.lineTo(len * dir, wTip/2);
+            shape.lineTo(0, wRoot/2);
+        }
+
+        const extrudeSettings = { depth: 0.1, bevelEnabled: false };
+        const geo = new THREE.ExtrudeGeometry(shape, extrudeSettings);
+        // Ruota per allineare l'estrusione (spessore) sull'asse Y
+        geo.rotateX(Math.PI / 2);
+        geo.translate(0, 0.05, 0); 
+        
+        const mesh = new THREE.Mesh(geo, material);
+        mesh.castShadow = true;
+        return mesh;
+    }
+
+    const wingMeshes = [];
+    const L_ARM = 1.0;
+    const L_FOREARM = 0.9;
+    const L_HAND = 1.2;
+    const C = 1.0;
+
+    // --- ALA DESTRA ---
+    const rightShoulder = new THREE.Group();
+    rightShoulder.position.set(0.2, 0.2, 0); 
+    bird.add(rightShoulder);
+    
+    // Rettangolo
+    const rightArm = createWingPart(C, C, L_ARM, false, birdMats.gull.wing);
+    wingMeshes.push(rightArm);
+    rightShoulder.add(rightArm);
+    
+    const rightElbow = new THREE.Group();
+    rightElbow.position.set(L_ARM, 0, 0);
+    rightShoulder.add(rightElbow);
+    
+    // Trapezio
+    const rightForearm = createWingPart(C, 0.65 * C, L_FOREARM, false, birdMats.gull.wing);
+    wingMeshes.push(rightForearm);
+    rightElbow.add(rightForearm);
+    
+    const rightWrist = new THREE.Group();
+    rightWrist.position.set(L_FOREARM, 0, 0);
+    rightElbow.add(rightWrist);
+    
+    // Triangolo
+    const rightHand = createWingPart(0.65 * C, 0, L_HAND, false, birdMats.gull.wing);
+    wingMeshes.push(rightHand);
+    rightWrist.add(rightHand);
+
+    // Freccia alare asimmetrica
+    rightShoulder.rotation.y = THREE.MathUtils.degToRad(10); 
+    rightWrist.rotation.y = THREE.MathUtils.degToRad(-15);
+
+    // --- ALA SINISTRA ---
+    const leftShoulder = new THREE.Group();
+    leftShoulder.position.set(-0.2, 0.2, 0); 
+    bird.add(leftShoulder);
+    
+    // Rettangolo
+    const leftArm = createWingPart(C, C, L_ARM, true, birdMats.gull.wing);
+    wingMeshes.push(leftArm);
+    leftShoulder.add(leftArm);
+    
+    const leftElbow = new THREE.Group();
+    leftElbow.position.set(-L_ARM, 0, 0);
+    leftShoulder.add(leftElbow);
+    
+    // Trapezio
+    const leftForearm = createWingPart(C, 0.65 * C, L_FOREARM, true, birdMats.gull.wing);
+    wingMeshes.push(leftForearm);
+    leftElbow.add(leftForearm);
+    
+    const leftWrist = new THREE.Group();
+    leftWrist.position.set(-L_FOREARM, 0, 0);
+    leftElbow.add(leftWrist);
+    
+    // Triangolo
+    const leftHand = createWingPart(0.65 * C, 0, L_HAND, true, birdMats.gull.wing);
+    wingMeshes.push(leftHand);
+    leftWrist.add(leftHand);
+
+    // Freccia alare asimmetrica specchiata
+    leftShoulder.rotation.y = THREE.MathUtils.degToRad(-10); 
+    leftWrist.rotation.y = THREE.MathUtils.degToRad(15);
+
+
+    // --- GENERAZIONE TERRENO PROCEDURALE ---
+    let isMountain = false;
+    let isConifer = true;
+    let treeDensity = 40;
+    const terrainChunks = [];
+    const chunkSize = 100;
+    const chunkCount = 4;
+
+    const terrainGeo = new THREE.PlaneGeometry(chunkSize, chunkSize, 15, 15);
+    terrainGeo.rotateX(-Math.PI / 2);
+    const terrainMat = matFlat(0x4CAF50);
+
+    function createTree(x, z) {
+        const tree = new THREE.Group();
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.4, 2, 5), trunkMat);
+        trunk.position.y = 1;
+        trunk.castShadow = true;
+        trunk.receiveShadow = true;
+        tree.add(trunk);
+
+        let foliage;
+        if (isConifer) {
+            foliage = new THREE.Mesh(new THREE.ConeGeometry(1.5, 4, 5), pineMat);
+            foliage.position.y = 3;
+        } else {
+            foliage = new THREE.Mesh(new THREE.DodecahedronGeometry(1.5, 0), coppiceMat);
+            foliage.position.y = 2.5;
+            foliage.scale.set(1, 1.2, 1);
+        }
+        foliage.castShadow = true;
+        foliage.receiveShadow = true;
+        tree.add(foliage);
+        
+        tree.position.set(x, 0, z);
+        return tree;
+    }
+
+    function generateChunk(zOffset) {
+        const chunk = new THREE.Group();
+        chunk.position.z = zOffset;
+
+        const ground = new THREE.Mesh(terrainGeo.clone(), terrainMat);
+        ground.receiveShadow = true;
+        
+        const posAttribute = ground.geometry.attributes.position;
+        for (let i = 0; i < posAttribute.count; i++) {
+            const vx = posAttribute.getX(i);
+            const vz = posAttribute.getZ(i) + zOffset;
+            let vy = 0;
+            if (isMountain) {
+                vy = Math.sin(vx * 0.05) * Math.cos(vz * 0.05) * 10;
+                vy += Math.sin(vx * 0.1) * 2; 
+                vy = Math.max(0, vy);
+            } else {
+                vy = Math.sin(vx * 0.1) * Math.cos(vz * 0.1) * 1;
+            }
+            posAttribute.setY(i, vy);
+        }
+        ground.geometry.computeVertexNormals();
+        chunk.add(ground);
+
+        const numTrees = (treeDensity * 0.5) + Math.random() * (treeDensity * 0.5);
+        for (let i = 0; i < numTrees; i++) {
+            const tx = (Math.random() - 0.5) * chunkSize * 0.8;
+            const tz = (Math.random() - 0.5) * chunkSize * 0.8;
+            
+            let ty = 0;
+            if (isMountain) {
+                ty = Math.max(0, Math.sin(tx * 0.05) * Math.cos((tz+zOffset) * 0.05) * 10 + Math.sin(tx * 0.1) * 2);
+            } else {
+                ty = Math.sin(tx * 0.1) * Math.cos((tz+zOffset) * 0.1) * 1;
+            }
+            
+            const tree = createTree(tx, tz);
+            tree.position.y = ty;
+            chunk.add(tree);
+        }
+
+        scene.add(chunk);
+        return chunk;
+    }
+
+    function initTerrain() {
+        terrainChunks.forEach(c => scene.remove(c));
+        terrainChunks.length = 0;
+        for (let i = 0; i < chunkCount; i++) {
+            terrainChunks.push(generateChunk(-i * chunkSize));
+        }
+    }
+    initTerrain();
+
+    // --- INTERAZIONE CLICK (Cambio direzione) ---
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+    let targetX = 0;
+
+    window.addEventListener('click', (event) => {
+        if (event.target.closest('#ui-container')) return;
+        
+        mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+        mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+        
+        raycaster.setFromCamera(mouse, camera);
+        const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -targetBirdY); 
+        const targetPoint = new THREE.Vector3();
+        raycaster.ray.intersectPlane(plane, targetPoint);
+        
+        if (targetPoint) {
+            targetX = Math.max(-40, Math.min(40, targetPoint.x));
+        }
+    });
+
+    // --- GESTIONE UI ---
+    let speed = 1.5;
+    let timePhase = 0;
+    let targetCamHeight = 25;
+    let targetBirdY = 20;
+
+    document.getElementById('speedSlider').addEventListener('input', (e) => speed = parseFloat(e.target.value));
+    document.getElementById('camSlider').addEventListener('input', (e) => targetCamHeight = parseFloat(e.target.value));
+    document.getElementById('flightHeightSlider').addEventListener('input', (e) => targetBirdY = parseFloat(e.target.value));
+    
+    document.getElementById('densitySlider').addEventListener('change', (e) => {
+        treeDensity = parseInt(e.target.value);
+        initTerrain();
+    });
+
+    document.getElementById('birdType').addEventListener('change', (e) => {
+        currentBirdType = e.target.value;
+        const mats = birdMats[currentBirdType];
+        bodyMesh.material = mats.body;
+        wingMeshes.forEach(mesh => mesh.material = mats.wing);
+        
+        if(currentBirdType === 'albatross') {
+            rightShoulder.scale.x = 1.5; leftShoulder.scale.x = 1.5;
+        } else {
+            rightShoulder.scale.x = 1; leftShoulder.scale.x = 1;
+        }
+    });
+
+    document.getElementById('btnPlant').addEventListener('click', (e) => {
+        isConifer = !isConifer;
+        e.target.innerText = isConifer ? "Conifere" : "Cedui";
+        initTerrain();
+    });
+
+    document.getElementById('btnTerrain').addEventListener('click', (e) => {
+        isMountain = !isMountain;
+        e.target.innerText = isMountain ? "Montagne" : "Pianura";
+        initTerrain();
+    });
+
+    document.getElementById('btnTime').addEventListener('click', (e) => {
+        timePhase = (timePhase + 1) % 4;
+        const phaseNames = ["Giorno", "Crepuscolo", "Notte", "Alba"];
+        e.target.innerText = `Ciclo: ${phaseNames[timePhase]}`;
+    });
+
+    // --- LOOP DI ANIMAZIONE ---
+    const clock = new THREE.Clock();
+
+    function animate() {
+        requestAnimationFrame(animate);
+        const delta = clock.getDelta();
+        const time = clock.getElapsedTime();
+
+        // 1. Movimento del terreno
+        const moveDist = speed * delta * 20;
+        
+        terrainChunks.forEach((chunk) => {
+            chunk.position.z += moveDist;
+            if (chunk.position.z > chunkSize) {
+                scene.remove(chunk);
+                const farthestZ = Math.min(...terrainChunks.map(c => c.position.z));
+                const newChunk = generateChunk(farthestZ - chunkSize);
+                terrainChunks[terrainChunks.indexOf(chunk)] = newChunk;
+            }
+        });
+
+        // 2. Animazione Uccello: Movimento orizzontale e rollio
+        bird.position.x += (targetX - bird.position.x) * delta * 2;
+        const targetRoll = (targetX - bird.position.x) * -0.05;
+        bird.rotation.z += (targetRoll - bird.rotation.z) * delta * 5;
+
+        // 3. Battito delle Ali con cerniere a 3 segmenti sfasate
+        const t = time * 5 * (speed * 0.8);
+        
+        const shoulderRot = THREE.MathUtils.degToRad(5 + 30 * Math.cos(t));
+        const elbowRot = THREE.MathUtils.degToRad(2.5 + 17.5 * Math.cos(t - 1.1));
+        const wristRot = THREE.MathUtils.degToRad(2.5 + 32.5 * Math.cos(t - 2.04));
+        
+        rightShoulder.rotation.z = shoulderRot;
+        rightElbow.rotation.z = elbowRot;
+        rightWrist.rotation.z = wristRot;
+        
+        leftShoulder.rotation.z = -shoulderRot;
+        leftElbow.rotation.z = -elbowRot;
+        leftWrist.rotation.z = -wristRot;
+
+        // Oscillazione verticale del corpo: quando le ali spingono verso il basso, il corpo sale
+        const bobbing = Math.sin(t) * 1.5; 
+        bird.position.y += (targetBirdY + bobbing - bird.position.y) * delta * 4;
+
+        // 4. Gestione Telecamera
+        camera.position.x = bird.position.x * 0.5;
+        camera.position.z = bird.position.z + 25; 
+        camera.position.y += (targetCamHeight - camera.position.y) * delta * 2; 
+        camera.lookAt(bird.position.x, bird.position.y, bird.position.z - 10);
+
+        // 5. Transizione Ciclo Giorno/Notte
+        const targetColor = skyColors[timePhase];
+        scene.background.lerp(targetColor, 0.02);
+        scene.fog.color.lerp(targetColor, 0.02);
+        
+        const targetIntensity = (timePhase === 2) ? 0.1 : 0.8;
+        dirLight.intensity += (targetIntensity - dirLight.intensity) * 0.02;
+
+        renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    animate();
+</script>
+</body>
+</html>
