@@ -114,4 +114,24 @@ I need to explain how an AI system is trained, and I'd like some help to think t
 A "Reset" button would be helpful, and also - if possible - to see the webcam image "straightened" (it is now mirrored).
 Would it be possible to visually represent the trained neural network (I mean with nodes and connections)?
 
+### Bird Flight
+*Gemini Pro*
+Inspired to an old screen saver.
+Follow a vector bird during this flight, arrange height, speed, shape and some parameters.
 
+#### Prompt
+I am working on a project with some students, and we would like to recreate—using HTML/JavaScript—a screensaver from many years ago. It featured a bird flying at night through a pine forest that was generated in real-time (it was one of the early examples of vector graphics).
+We are envisioning a "low-poly" aesthetic.
+- If left without user input, the scene adapts to the page and follows the bird as it moves forward in a fluid, harmonious way, with slow, deliberate wingbeats.
+- By default, the vegetation consists of conifers.
+- The time of day transitions from twilight to night, then to dawn and daytime.
+- Possible interactive elements include: a button to change the bird (e.g., seagull, crow, or albatross); a button to change the vegetation (e.g., conifers vs. deciduous trees); a speed slider; and a day/night toggle.
+- Clicking on a specific area causes the bird to change direction.
+- A "mountain" button transforms the terrain into a mountainous landscape.
+- The color palette should be minimalist; if possible, it should include shadow rendering (including shadows cast by the bird).
+- The use of JavaScript libraries for the vector graphics and animation is also an option.
+
+#### Prompt updates
+Two small adjustments:
+- more realistic wing movement (three axes of rotation instead of one)
+- a slider to raise the viewpoint from ground level to the bird's height—and slightly higher
